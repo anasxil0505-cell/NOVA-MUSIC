@@ -2,39 +2,58 @@ name: iOS Build
 
 on:
   push:
-    branches: [main, ios-native]
-    paths:
-      - "ios/**"
-      - ".github/workflows/ios-build.yml"
-  pull_request:
+    branches: [ios-native]
     paths:
       - "ios/**"
       - ".github/workflows/ios-build.yml"
   workflow_dispatch:
 
+# Avoid piling up duplicate macOS builds for the same branch.
+concurrency:
+  group: nova-music-ios-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    runs-on: macos-15
+    # Use the Intel macOS pool instead of the default macOS pool to avoid
+    # the current hosted ARM runner provisioning backlog.
+    runs-on: macos-15-intel
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+
       - name: Install XcodeGen
         run: brew install xcodegen
+
       - name: Generate Xcode project
         working-directory: ios
         run: xcodegen generate
-      - name: Build for iOS Simulator
+
+      - name: Build unsigned iOS device archive
         working-directory: ios
         run: |
           xcodebuild \
             -project NOVAMusic.xcodeproj \
             -scheme NOVAMusic \
-            -sdk iphonesimulator \
-            -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO build
-      - name: Upload simulator app
+            -sdk iphoneos \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/NOVAMusic.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            archive
+
+      - name: Package unsigned IPA for eSign
+        working-directory: ios
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -R build/NOVAMusic.xcarchive/Products/Applications/NOVAMusic.app build/ipa/Payload/
+          cd build/ipa
+          zip -r ../../NOVA-MUSIC-unsigned.ipa Payload
+
+      - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NOVA-MUSIC-iOS-Simulator
-          path: ios/build/Build/Products/Debug-iphonesimulator/NOVAMusic.app
+          name: NOVA-MUSIC-unsigned-IPA
+          path: ios/NOVA-MUSIC-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
