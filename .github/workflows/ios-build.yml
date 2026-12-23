@@ -8,17 +8,16 @@ on:
       - ".github/workflows/ios-build.yml"
   workflow_dispatch:
 
-# Avoid piling up duplicate macOS builds for the same branch.
+# Keep one build per branch queued instead of cancelling a runner that is starting.
 concurrency:
   group: nova-music-ios-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
-    # Use the Intel macOS pool instead of the default macOS pool to avoid
-    # the current hosted ARM runner provisioning backlog.
-    runs-on: macos-15-intel
-    timeout-minutes: 35
+    # Use the standard GitHub-hosted macOS image to avoid the unavailable Intel pool.
+    runs-on: macos-15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
